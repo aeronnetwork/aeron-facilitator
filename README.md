@@ -5,9 +5,11 @@ X Layer and USDC on Arc. It verifies a buyer's signed payment and
 settles it on chain, so a seller can charge for an HTTP request without
 holding a wallet, and a buyer can pay without holding gas.
 
-This edition is configured for X Layer and has not been deployed yet. Its planned
-address is `x402.aeron.network`. One Worker can serve several chains: a payment
-names the network it belongs to and is answered on that rail.
+Live on X Layer mainnet since 31 December 2026 at
+[x402.aeron.network](https://x402.aeron.network/status), settling USDG. That
+deployment serves X Layer only; Arc is supported by the code. One Worker can
+serve several chains: a payment names the network it belongs to and is answered
+on that rail.
 
 ## What it does
 
@@ -221,9 +223,10 @@ configured, whether or not that relayer can still pay. Alert on the balance.
 
 ## Proof
 
-No settlement has gone through this facilitator on X Layer yet. The same code
-settled first on Robinhood Chain:
-[`0xca33d226…d84dce`](https://robinhoodchain.blockscout.com/tx/0xca33d2264843720330a8ace2d93a98fd3f7ef52d4711e9e48f3f3bab48d84dce).
+A 0.001 USDG test sale settled on X Layer on 31 December 2026, with the relayer
+paying the gas:
+[`0x41c51a2f…f7a91c`](https://web3.okx.com/explorer/x-layer/evm/tx/0x41c51a2f109b2a297d43b454f0adf451a8484ab3f459752c015f7bb986f7a91c).
+Settlements there so far are small test payments.
 
 The buyer side is [aeron-wallet](https://github.com/aeronnetwork/aeron-wallet).
 
