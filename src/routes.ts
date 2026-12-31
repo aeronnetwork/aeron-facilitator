@@ -1,7 +1,8 @@
-import { formatUnits, type Address, type PublicClient, type WalletClient } from 'viem'
+import { formatUnits, type Address, type PublicClient } from 'viem'
 import { z } from 'zod'
 import type { AppConfig } from './config.js'
 import type { Eip712Domain } from './eip3009.js'
+import { callerKey, type Limits } from './limits.js'
 import {
   paymentPayloadSchema,
   requirementsSchema,
@@ -9,13 +10,15 @@ import {
   type PaymentPayload,
   type Requirements,
 } from './payments.js'
+import type { Broadcaster } from './relayer.js'
 import { settlePayment } from './settle.js'
 
 /** Everything needed to verify and settle on one chain. */
 export type NetworkDeps = {
   readonly cfg: AppConfig
   readonly publicClient: PublicClient
-  readonly walletClient: WalletClient | null
+  /** Null without a relayer key: the rail then verifies and does not settle. */
+  readonly broadcast: Broadcaster | null
   readonly domain: Eip712Domain
   readonly relayerAddress: string | null
 }
@@ -28,6 +31,7 @@ export type AppDeps = {
    */
   readonly networks: readonly NetworkDeps[]
   readonly pageHtml: string
+  readonly limits?: Limits | undefined
   /** Same-origin static files the page needs, keyed by path. */
   readonly assets?: Readonly<Record<string, { readonly body: string; readonly type: string }>>
 }
@@ -44,11 +48,19 @@ function parseRequest(body: unknown): { payment: PaymentPayload; requirements: R
   return { payment: parsed.data.paymentPayload, requirements: parsed.data.paymentRequirements }
 }
 
-const json = (body: unknown, status = 200): Response =>
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}): Response =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8' },
+    headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
   })
+
+const TOO_MANY = 'too many requests; nothing was sent, try again in a minute'
+const RETRY = { 'retry-after': '60' }
+
+const verifyLimited = (): Response => json({ isValid: false, invalidReason: TOO_MANY }, 429, RETRY)
+
+const settleLimited = (network: string): Response =>
+  json({ success: false, transaction: '', network, errorReason: TOO_MANY }, 429, RETRY)
 
 /** Read a JSON body without letting a malformed one throw past the route. */
 async function readJson(request: Request): Promise<unknown> {
@@ -99,13 +111,13 @@ type RailStatus = {
 }
 
 async function railStatus(rail: NetworkDeps): Promise<RailStatus> {
-  const { cfg, walletClient, relayerAddress } = rail
+  const { cfg, broadcast, relayerAddress } = rail
   return {
     network: cfg.network,
     chain: cfg.CHAIN_NAME,
     asset: cfg.ASSET_ADDRESS,
     assetSymbol: cfg.ASSET_SYMBOL,
-    settlement: walletClient ? 'enabled' : 'verify-only',
+    settlement: broadcast ? 'enabled' : 'verify-only',
     relayer: relayerAddress,
     relayerNative: await relayerBalance(rail),
     gasSymbol: cfg.NATIVE.symbol,
@@ -139,6 +151,7 @@ async function status(deps: AppDeps): Promise<Response> {
 }
 
 async function verify(deps: AppDeps, request: Request): Promise<Response> {
+  if (deps.limits && !(await deps.limits.verifyCaller(callerKey(request)))) return verifyLimited()
   const parsed = parseRequest(await readJson(request))
   if (!parsed) return json({ isValid: false, invalidReason: 'malformed request body' }, 400)
   const rail = railFor(deps, parsed.requirements.network)
@@ -152,6 +165,10 @@ async function verify(deps: AppDeps, request: Request): Promise<Response> {
     parsed.payment,
     parsed.requirements,
   )
+  // Counted once the signature holds, or anyone could use up a payer's limit.
+  if (outcome.payer && deps.limits && !(await deps.limits.verifyPayer(outcome.payer.toLowerCase()))) {
+    return verifyLimited()
+  }
   return json({
     isValid: outcome.isValid,
     ...(outcome.payer ? { payer: outcome.payer } : {}),
@@ -160,6 +177,9 @@ async function verify(deps: AppDeps, request: Request): Promise<Response> {
 }
 
 async function settle(deps: AppDeps, request: Request): Promise<Response> {
+  if (deps.limits && !(await deps.limits.settleCaller(callerKey(request)))) {
+    return settleLimited(deps.networks[0]!.cfg.network)
+  }
   const parsed = parseRequest(await readJson(request))
   if (!parsed) {
     return json(
@@ -184,7 +204,7 @@ async function settle(deps: AppDeps, request: Request): Promise<Response> {
       errorReason: unsupported(deps, requested),
     })
   }
-  const { publicClient, walletClient, domain, cfg } = rail
+  const { publicClient, broadcast, domain, cfg } = rail
   const verified = await verifyPayment(publicClient, domain, cfg, parsed.payment, parsed.requirements)
   if (!verified.isValid) {
     return json({
@@ -194,7 +214,10 @@ async function settle(deps: AppDeps, request: Request): Promise<Response> {
       errorReason: verified.invalidReason,
     })
   }
-  const outcome = await settlePayment(publicClient, walletClient, cfg, parsed.payment)
+  if (verified.payer && deps.limits && !(await deps.limits.settlePayer(verified.payer.toLowerCase()))) {
+    return settleLimited(cfg.network)
+  }
+  const outcome = await settlePayment(publicClient, broadcast, parsed.payment)
   return json({
     success: outcome.success,
     // Required by the v2 SettleResponse: a string, empty when nothing reached
@@ -249,11 +272,11 @@ export async function handle(request: Request, deps: AppDeps): Promise<Response>
     if (pathname === '/healthz') {
       return json({
         ok: true,
-        settlement: primary.walletClient ? 'enabled' : 'verify-only',
+        settlement: primary.broadcast ? 'enabled' : 'verify-only',
         relayer: primary.relayerAddress,
         networks: deps.networks.map((n) => ({
           network: n.cfg.network,
-          settlement: n.walletClient ? 'enabled' : 'verify-only',
+          settlement: n.broadcast ? 'enabled' : 'verify-only',
         })),
       })
     }

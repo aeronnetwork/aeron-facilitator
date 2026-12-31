@@ -7,7 +7,7 @@ import { feeOverrides } from '../src/fees.js'
 import { assertAsset } from '../src/boot.js'
 import { TRANSFER_WITH_AUTHORIZATION_TYPES, type Authorization, type Eip712Domain } from '../src/eip3009.js'
 import { paymentPayloadSchema, requirementsSchema, verifyPayment } from '../src/payments.js'
-import { settlePayment } from '../src/settle.js'
+import { relayerChain } from '../src/relayer.js'
 
 const GWEI = 1_000_000_000n
 const ARC_USDC = '0x3600000000000000000000000000000000000000'
@@ -313,17 +313,15 @@ describe('settling on Arc', () => {
     const a = auth()
     let seen: Record<string, unknown> | null = null
     const wallet = {
-      account: { address: `0x${'44'.repeat(20)}` },
+      account: { address: `0x${'44'.repeat(20)}`, signTransaction: async () => '0x' },
       chain: undefined,
-      async writeContract(args: Record<string, unknown>) {
+      async prepareTransactionRequest(args: Record<string, unknown>) {
         seen = args
-        return `0x${'ab'.repeat(32)}`
+        return args
       },
     } as unknown as WalletClient
 
-    const out = await settlePayment(publicClient(), wallet, cfg, await payment(a))
-    expect(out.success).toBe(true)
-    expect(seen).toMatchObject({ maxFeePerGas: 20n * GWEI, maxPriorityFeePerGas: 0n })
-    expect(seen).toMatchObject({ address: ARC_USDC })
+    await relayerChain(publicClient(), wallet, cfg, await payment(a)).prepare()
+    expect(seen).toMatchObject({ maxFeePerGas: 20n * GWEI, maxPriorityFeePerGas: 0n, to: ARC_USDC })
   })
 })

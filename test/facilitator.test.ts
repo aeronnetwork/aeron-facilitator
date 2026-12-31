@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { privateKeyToAccount, generatePrivateKey } from 'viem/accounts'
-import type { Address, Hex, PublicClient, WalletClient } from 'viem'
+import type { Address, Hex, PublicClient } from 'viem'
 import { loadConfig } from '../src/config.js'
 import {
   authorizationDigest,
@@ -18,6 +18,7 @@ import {
   type PaymentPayload,
   type Requirements,
 } from '../src/payments.js'
+import type { Broadcaster } from '../src/relayer.js'
 import { settlePayment } from '../src/settle.js'
 import { handle } from '../src/routes.js'
 
@@ -282,7 +283,7 @@ describe('settlePayment', () => {
   it('without a relayer -> settlement disabled', async () => {
     const auth = makeAuth()
     const payment = makePayment(auth, await signAuth(auth))
-    const out = await settlePayment(mockPublicClient(), null, cfg, payment)
+    const out = await settlePayment(mockPublicClient(), null, payment)
     expect(out.success).toBe(false)
     expect(out.errorReason).toContain('no relayer key')
   })
@@ -290,16 +291,11 @@ describe('settlePayment', () => {
   it('with a mock relayer -> submit + receipt succeed', async () => {
     const auth = makeAuth()
     const payment = makePayment(auth, await signAuth(auth))
-    const wallet = {
-      account: { address: `0x${'44'.repeat(20)}` },
-      chain: undefined,
-      async writeContract() { return `0x${'ab'.repeat(32)}` },
-    } as unknown as WalletClient
     const pub = {
       ...mockPublicClient(),
       async waitForTransactionReceipt() { return { status: 'success' } },
     } as unknown as PublicClient
-    const out = await settlePayment(pub, wallet, cfg, payment)
+    const out = await settlePayment(pub, async () => ({ ok: true, hash: `0x${'ab'.repeat(32)}` }), payment)
     expect(out).toEqual({ success: true, transaction: `0x${'ab'.repeat(32)}` })
   })
 
@@ -308,14 +304,9 @@ describe('settlePayment', () => {
    * proves the payer kept their money; an error after it does not. Collapsing
    * the two charges a payer and then tells them they were not charged.
    */
-  const HASH = `0x${'ab'.repeat(32)}`
+  const HASH = `0x${'ab'.repeat(32)}` as Hex
 
-  const relayer = () =>
-    ({
-      account: { address: `0x${'44'.repeat(20)}` },
-      chain: undefined,
-      async writeContract() { return HASH },
-    }) as unknown as WalletClient
+  const relayer: Broadcaster = async () => ({ ok: true, hash: HASH })
 
   const publicWith = (waitForTransactionReceipt: () => Promise<unknown>) =>
     ({ ...mockPublicClient(), waitForTransactionReceipt }) as unknown as PublicClient
@@ -327,7 +318,7 @@ describe('settlePayment', () => {
       throw new Error('timed out while waiting for transaction receipt')
     })
 
-    const out = await settlePayment(pub, relayer(), cfg, payment)
+    const out = await settlePayment(pub, relayer, payment)
     expect(out.success).toBe(false)
     // Null here would be a claim that nothing moved. It is not one we can make.
     expect(out.transaction).toBe(HASH)
@@ -337,15 +328,18 @@ describe('settlePayment', () => {
   it('reports no transaction only when nothing was broadcast', async () => {
     const auth = makeAuth()
     const payment = makePayment(auth, await signAuth(auth))
-    const wallet = {
-      account: { address: `0x${'44'.repeat(20)}` },
-      chain: undefined,
-      async writeContract() { throw new Error('execution reverted') },
-    } as unknown as WalletClient
+    const refusing: Broadcaster = async () => ({ ok: false, reason: 'execution reverted' })
 
-    const out = await settlePayment(mockPublicClient(), wallet, cfg, payment)
+    const out = await settlePayment(mockPublicClient(), refusing, payment)
     expect(out.success).toBe(false)
     expect(out.transaction).toBeNull()
+  })
+
+  it('gives no verdict when the queue never answered', async () => {
+    const auth = makeAuth()
+    const payment = makePayment(auth, await signAuth(auth))
+    const silent: Broadcaster = async () => { throw new Error('relayer queue HTTP 500') }
+    await expect(settlePayment(mockPublicClient(), silent, payment)).rejects.toThrow('HTTP 500')
   })
 
   it('keeps the hash of a transaction that landed and reverted', async () => {
@@ -353,7 +347,7 @@ describe('settlePayment', () => {
     const payment = makePayment(auth, await signAuth(auth))
     const pub = publicWith(async () => ({ status: 'reverted' }))
 
-    const out = await settlePayment(pub, relayer(), cfg, payment)
+    const out = await settlePayment(pub, relayer, payment)
     expect(out).toEqual({ success: false, transaction: HASH, errorReason: 'transaction reverted' })
   })
 })
@@ -365,7 +359,7 @@ describe('routes', () => {
     return {
       networks: [
         {
-          cfg, publicClient: mockPublicClient(), walletClient: null, domain,
+          cfg, publicClient: mockPublicClient(), broadcast: null, domain,
           relayerAddress: null,
           ...overrides,
         },

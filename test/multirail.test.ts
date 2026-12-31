@@ -14,6 +14,7 @@ import { TRANSFER_WITH_AUTHORIZATION_TYPES, type Authorization, type Eip712Domai
 import { paymentPayloadSchema, requirementsSchema } from '../src/payments.js'
 import { bringUpRails } from '../src/rails.js'
 import { handle, type AppDeps, type NetworkDeps } from '../src/routes.js'
+import type { Limits } from '../src/limits.js'
 
 const USDG = '0x4ae46a509f6b1d9056937ba4500cb143933d2dc8'
 const ARC_USDC = '0x3600000000000000000000000000000000000000'
@@ -175,7 +176,7 @@ describe('routing a payment to its rail', () => {
     const build = (cfg: (typeof usdgCfg)): NetworkDeps => ({
       cfg: cfg!,
       publicClient: client(10_000n),
-      walletClient: null,
+      broadcast: null,
       domain: domains[cfg!.network]!,
       relayerAddress: relayers[cfg!.network] ?? null,
     })
@@ -237,6 +238,52 @@ describe('routing a payment to its rail', () => {
     expect(out.errorReason).toContain('no relayer key')
   })
 
+  const limitsWith = (over: Partial<Limits>): Limits => {
+    const open = async () => true
+    return { verifyCaller: open, settleCaller: open, verifyPayer: open, settlePayer: open, ...over }
+  }
+
+  it('a caller over its limit gets a 429 that says nothing was sent', async () => {
+    const limits = limitsWith({ verifyCaller: async () => false, settleCaller: async () => false })
+    const payload = await body('eip155:196', USDG)
+    const verified = await post('/verify', payload, { ...rails(), limits })
+    expect(verified.status).toBe(429)
+    expect(verified.headers.get('retry-after')).toBe('60')
+    expect(await verified.json()).toMatchObject({ isValid: false })
+    const settled = await post('/settle', payload, { ...rails(), limits })
+    expect(settled.status).toBe(429)
+    expect(await settled.json()).toMatchObject({ success: false, transaction: '' })
+  })
+
+  it('a payer over its limit is refused before anything is broadcast', async () => {
+    const limits = limitsWith({ verifyPayer: async () => false, settlePayer: async () => false })
+    const payload = await body('eip155:196', USDG)
+    let sent = 0
+    const base = rails()
+    const networks = base.networks.map((n) => ({
+      ...n, broadcast: async () => { sent++; return { ok: false as const, reason: 'unused' } },
+    }))
+    expect((await post('/verify', payload, { ...base, networks, limits })).status).toBe(429)
+    expect((await post('/settle', payload, { ...base, networks, limits })).status).toBe(429)
+    expect(sent).toBe(0)
+  })
+
+  it('a forged signature does not count against the payer it names', async () => {
+    const counted: string[] = []
+    const count = async (key: string) => { counted.push(key); return true }
+    const limits = limitsWith({ verifyPayer: count, settlePayer: count })
+    const real = await body('eip155:196', USDG)
+    const signature = `0x${'11'.repeat(64)}1b`
+    const forged = {
+      ...real,
+      paymentPayload: { ...real.paymentPayload, accepted: real.paymentRequirements,
+        payload: { ...real.paymentPayload.payload, signature } },
+    }
+    await post('/verify', forged, { ...rails(), limits })
+    await post('/settle', forged, { ...rails(), limits })
+    expect(counted).toEqual([])
+  })
+
   it('/supported advertises both kinds', async () => {
     const res = await get('/supported')
     const out = (await res.json()) as { kinds: unknown[]; signers: unknown }
@@ -293,7 +340,7 @@ describe('routing a payment to its rail', () => {
 describe('bringing the rails up', () => {
   const configs = loadConfigs({ NETWORKS: BOTH })
   const railOf = (cfg: (typeof configs)[number]): NetworkDeps =>
-    ({ cfg, publicClient: {}, walletClient: null, domain: {}, relayerAddress: null }) as unknown as NetworkDeps
+    ({ cfg, publicClient: {}, broadcast: null, domain: {}, relayerAddress: null }) as unknown as NetworkDeps
 
   it('builds the rails again for every request, because a client must not outlive one', async () => {
     let built = 0

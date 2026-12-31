@@ -58,6 +58,29 @@ chain — `POST /verify` reads `authorizationState`, and a spent nonce means the
 transfer landed. `aeron-web/*/src/payment/settlement.ts` is the reference for
 that probe.
 
+## Many settlements at once
+
+Every relayer has one queue per chain, a Durable Object that takes a nonce,
+signs and sends one transfer at a time (`src/relayer-queue.ts`). Gas estimates
+and receipt waits stay outside it. The same payment sent twice is broadcast
+once and both callers get the same hash. If the network drops a transaction,
+the queue starts again from the chain's own count after 30 seconds. A payment
+that waits more than 15 seconds for its turn is refused, with nothing sent.
+
+## Rate limits
+
+Set in `wrangler.jsonc`, per minute, counted in each Cloudflare location:
+
+| | `/verify` | `/settle` |
+|---|---|---|
+| Per caller (IP, IPv6 /64, or Worker zone) | 300 | 600 |
+| Per payer, once the signature holds | 60 | 120 |
+
+Over the limit is a `429` with `retry-after`, and nothing is sent. Keep
+`/verify` the tighter of the two: sellers do the work between the calls, so a
+refusal has to come before it. These limits slow a drain of the relayer's gas;
+they do not cap it, so keep its balance small.
+
 ## Configuration
 
 Non-secret values live in `wrangler.jsonc` under `vars`. Secrets are set with

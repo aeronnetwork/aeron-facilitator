@@ -2,10 +2,23 @@ import { resolveTokenDomain } from './boot.js'
 import { createClients } from './chain.js'
 import type { Eip712Domain } from './eip3009.js'
 import { loadConfigs, type AppConfig } from './config.js'
+import { limiter, type Limits, type RateLimitBinding } from './limits.js'
 import { bringUpRails } from './rails.js'
+import { createBroadcaster, type RelayerNamespace } from './relayer.js'
 import { handle, type AppDeps, type NetworkDeps } from './routes.js'
 import pageHtml from './page/index.html'
 import { ASSETS } from './assets.js'
+
+export { RelayerQueueObject } from './relayer.js'
+
+/** What wrangler.jsonc binds, beside the plain vars and secrets of Env. */
+export type Bindings = {
+  readonly RELAYER_QUEUE: RelayerNamespace
+  readonly VERIFY_CALLER_LIMIT: RateLimitBinding
+  readonly SETTLE_CALLER_LIMIT: RateLimitBinding
+  readonly VERIFY_PAYER_LIMIT: RateLimitBinding
+  readonly SETTLE_PAYER_LIMIT: RateLimitBinding
+}
 
 export type Env = {
   /** A comma-separated list of presets, served side by side from one origin. */
@@ -41,12 +54,20 @@ export type Env = {
  */
 const domains = new Map<string, Eip712Domain>()
 
-async function buildNetwork(cfg: AppConfig): Promise<NetworkDeps> {
-  const { publicClient, walletClient, relayer } = createClients(cfg)
+const limitsFor = (env: Bindings): Limits => ({
+  verifyCaller: limiter(env.VERIFY_CALLER_LIMIT),
+  settleCaller: limiter(env.SETTLE_CALLER_LIMIT),
+  verifyPayer: limiter(env.VERIFY_PAYER_LIMIT),
+  settlePayer: limiter(env.SETTLE_PAYER_LIMIT),
+})
+
+async function buildNetwork(cfg: AppConfig, queue: RelayerNamespace): Promise<NetworkDeps> {
+  const { publicClient, relayer } = createClients(cfg)
   const key = `${cfg.networkKey}:${cfg.ASSET_ADDRESS}`
   const domain = domains.get(key) ?? (await resolveTokenDomain(publicClient, cfg))
   domains.set(key, domain)
-  return { cfg, publicClient, walletClient, domain, relayerAddress: relayer?.address ?? null }
+  const broadcast = relayer ? createBroadcaster(queue, cfg, relayer.address) : null
+  return { cfg, publicClient, broadcast, domain, relayerAddress: relayer?.address ?? null }
 }
 
 /**
@@ -56,20 +77,20 @@ async function buildNetwork(cfg: AppConfig): Promise<NetworkDeps> {
  * those, which is the honest answer. Every rail failing is an outage, and
  * says so.
  */
-async function deps(env: Env): Promise<AppDeps> {
+async function deps(env: Env & Bindings): Promise<AppDeps> {
   const { networks, failures } = await bringUpRails(
-    buildNetwork,
+    (cfg) => buildNetwork(cfg, env.RELAYER_QUEUE),
     loadConfigs(env as unknown as NodeJS.ProcessEnv),
   )
   for (const { networkKey, reason } of failures) {
     console.error(`facilitator rail ${networkKey} unavailable:`, reason)
   }
   if (networks.length === 0) throw new Error('no network could be brought up')
-  return { networks, pageHtml, assets: ASSETS }
+  return { networks, pageHtml, assets: ASSETS, limits: limitsFor(env) }
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env & Bindings): Promise<Response> {
     try {
       return await handle(request, await deps(env))
     } catch (err) {
