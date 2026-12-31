@@ -1,7 +1,7 @@
 /**
  * One origin, several chains.
  *
- * x402-xlayer.aeron.sh serves USDG on X Layer and USDC on Arc from the same
+ * x402.aeron.network serves USDG on X Layer and USDC on Arc from the same
  * Worker, and a payment says which rail it belongs to. These tests hold two
  * things: that a chain's configuration never leaks onto another chain, and
  * that a request is answered by the rail its requirements name.
@@ -184,7 +184,7 @@ describe('routing a payment to its rail', () => {
 
   const post = (path: string, payload: unknown, deps: AppDeps = rails()) =>
     handle(
-      new Request(`https://x402-xlayer.aeron.sh${path}`, {
+      new Request(`https://x402.aeron.network${path}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
@@ -193,7 +193,7 @@ describe('routing a payment to its rail', () => {
     )
 
   const get = (path: string, deps: AppDeps = rails()) =>
-    handle(new Request(`https://x402-xlayer.aeron.sh${path}`), deps)
+    handle(new Request(`https://x402.aeron.network${path}`), deps)
 
   it('verifies a USDG payment on the rail it names', async () => {
     const res = await post('/verify', await body('eip155:196', USDG))

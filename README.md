@@ -6,7 +6,7 @@ settles it on chain, so a seller can charge for an HTTP request without
 holding a wallet, and a buyer can pay without holding gas.
 
 This edition is configured for X Layer and has not been deployed yet. Its planned
-address is `x402-xlayer.aeron.sh`. One Worker can serve several chains: a payment
+address is `x402.aeron.network`. One Worker can serve several chains: a payment
 names the network it belongs to and is answered on that rail.
 
 ## What it does

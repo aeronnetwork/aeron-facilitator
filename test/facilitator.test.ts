@@ -240,7 +240,7 @@ describe('protocol versions', () => {
     const auth = makeAuth()
     const payment = paymentPayloadSchema.parse({
       x402Version: 2,
-      resource: { url: 'https://inference-xlayer.aeron.sh/v1/chat/completions' },
+      resource: { url: 'https://inference.aeron.network/v1/chat/completions' },
       accepted: v2Accepted,
       payload: {
         signature: await signAuth(auth),
@@ -367,11 +367,11 @@ describe('routes', () => {
   }
 
   const get = (path: string, overrides: { relayerAddress?: string } = {}) =>
-    handle(new Request(`https://x402-xlayer.aeron.sh${path}`), testDeps(overrides))
+    handle(new Request(`https://x402.aeron.network${path}`), testDeps(overrides))
 
   const post = (path: string, body: unknown) =>
     handle(
-      new Request(`https://x402-xlayer.aeron.sh${path}`, {
+      new Request(`https://x402.aeron.network${path}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),

@@ -25,5 +25,5 @@
   "vars": {
     "NETWORKS": "xlayer"
   },
-  "routes": [{ "pattern": "x402-xlayer.aeron.sh", "custom_domain": true }]
+  "routes": [{ "pattern": "x402.aeron.network", "custom_domain": true }]
 }
