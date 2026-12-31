@@ -68,6 +68,7 @@ export type AppConfig = {
   readonly TOKEN_VERSION?: string | undefined
   readonly PORT: number
   readonly EXPLORER: string
+  readonly MULTICALL3?: string | undefined
 }
 
 const toWei = (g: number): bigint => BigInt(Math.round(g * 1e9))
@@ -110,6 +111,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     ...domainFor(e, preset.asset),
     PORT: e.PORT,
     EXPLORER: preset.explorer,
+    MULTICALL3: chainId === preset.chainId ? preset.multicall3 : undefined,
   }
 }
 

@@ -12,7 +12,7 @@ import type { Address, Hex, PublicClient } from 'viem'
 import { loadConfigs, networkKeys, scopePrefix } from '../src/config.js'
 import { TRANSFER_WITH_AUTHORIZATION_TYPES, type Authorization, type Eip712Domain } from '../src/eip3009.js'
 import { paymentPayloadSchema, requirementsSchema } from '../src/payments.js'
-import { createRailRegistry } from '../src/rails.js'
+import { bringUpRails } from '../src/rails.js'
 import { handle, type AppDeps, type NetworkDeps } from '../src/routes.js'
 
 const USDG = '0x4ae46a509f6b1d9056937ba4500cb143933d2dc8'
@@ -295,47 +295,44 @@ describe('bringing the rails up', () => {
   const railOf = (cfg: (typeof configs)[number]): NetworkDeps =>
     ({ cfg, publicClient: {}, walletClient: null, domain: {}, relayerAddress: null }) as unknown as NetworkDeps
 
-  it('builds each rail once and shares it with every later request', async () => {
+  it('builds the rails again for every request, because a client must not outlive one', async () => {
     let built = 0
-    const rails = createRailRegistry(async (cfg) => {
+    const build = async (cfg: (typeof configs)[number]) => {
       built += 1
       return railOf(cfg)
-    })
-    await rails(configs)
-    const second = await rails(configs)
-    expect(built).toBe(2)
-    expect(second.networks).toHaveLength(2)
-    expect(second.failures).toEqual([])
+    }
+    await bringUpRails(build, configs)
+    await bringUpRails(build, configs)
+    expect(built).toBe(4)
   })
 
   /*
    * An Arc RPC refusing connections is not a reason to stop settling USDG.
    * The rail that answered serves; the one that did not is named, and is
-   * retried rather than cached as broken.
+   * tried again on the next request.
    */
   it('serves the rails that answered, names the ones that did not, and retries them', async () => {
     let arcAttempts = 0
-    const rails = createRailRegistry(async (cfg) => {
+    const build = async (cfg: (typeof configs)[number]) => {
       if (cfg.networkKey !== 'arc-mainnet') return railOf(cfg)
       arcAttempts += 1
       if (arcAttempts === 1) throw new Error('fetch failed')
       return railOf(cfg)
-    })
+    }
 
-    const first = await rails(configs)
+    const first = await bringUpRails(build, configs)
     expect(first.networks.map((n) => n.cfg.network)).toEqual(['eip155:196'])
     expect(first.failures).toEqual([{ networkKey: 'arc-mainnet', reason: 'fetch failed' }])
 
-    const second = await rails(configs)
+    const second = await bringUpRails(build, configs)
     expect(second.networks.map((n) => n.cfg.network)).toEqual(['eip155:196', 'eip155:5042'])
     expect(arcAttempts).toBe(2)
   })
 
   it('every rail failing is an outage, and the caller can see it is', async () => {
-    const rails = createRailRegistry(async () => {
+    const out = await bringUpRails(async () => {
       throw new Error('no RPC answered')
-    })
-    const out = await rails(configs)
+    }, configs)
     expect(out.networks).toEqual([])
     expect(out.failures.map((f) => f.networkKey)).toEqual(['xlayer', 'arc-mainnet'])
   })

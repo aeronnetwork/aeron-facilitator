@@ -1,7 +1,8 @@
 import { resolveTokenDomain } from './boot.js'
 import { createClients } from './chain.js'
+import type { Eip712Domain } from './eip3009.js'
 import { loadConfigs, type AppConfig } from './config.js'
-import { createRailRegistry } from './rails.js'
+import { bringUpRails } from './rails.js'
 import { handle, type AppDeps, type NetworkDeps } from './routes.js'
 import pageHtml from './page/index.html'
 import { ASSETS } from './assets.js'
@@ -33,18 +34,20 @@ export type Env = {
 }
 
 /**
- * Chain setup can cost RPC round trips (token sanity check, EIP-712 domain
- * resolution) when a preset does not pin the domain, so a rail is built once
- * per isolate and shared by every request that isolate serves. The registry
- * keeps that cache and brings the rails up independently; see src/rails.ts.
+ * Discovering a token's EIP-712 domain costs RPC calls, so the answer is kept
+ * for the isolate. Only the answer: it is plain data. Clients, and anything
+ * else that holds a pending promise, belong to one request, because the
+ * Workers runtime cancels a request that waits on another one's I/O.
  */
+const domains = new Map<string, Eip712Domain>()
+
 async function buildNetwork(cfg: AppConfig): Promise<NetworkDeps> {
   const { publicClient, walletClient, relayer } = createClients(cfg)
-  const domain = await resolveTokenDomain(publicClient, cfg)
+  const key = `${cfg.networkKey}:${cfg.ASSET_ADDRESS}`
+  const domain = domains.get(key) ?? (await resolveTokenDomain(publicClient, cfg))
+  domains.set(key, domain)
   return { cfg, publicClient, walletClient, domain, relayerAddress: relayer?.address ?? null }
 }
-
-const rails = createRailRegistry(buildNetwork)
 
 /**
  * One rail failing to come up must not take the others down with it: an Arc
@@ -54,7 +57,10 @@ const rails = createRailRegistry(buildNetwork)
  * says so.
  */
 async function deps(env: Env): Promise<AppDeps> {
-  const { networks, failures } = await rails(loadConfigs(env as unknown as NodeJS.ProcessEnv))
+  const { networks, failures } = await bringUpRails(
+    buildNetwork,
+    loadConfigs(env as unknown as NodeJS.ProcessEnv),
+  )
   for (const { networkKey, reason } of failures) {
     console.error(`facilitator rail ${networkKey} unavailable:`, reason)
   }

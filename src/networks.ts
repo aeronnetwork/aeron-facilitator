@@ -36,6 +36,8 @@ export type NetworkPreset = {
   /** Tried in turn when rpcUrl fails, so one provider outage is not an outage. */
   readonly backupRpcUrls: readonly string[]
   readonly explorer: string
+  /** Multicall3, where its presence on the chain has been checked. */
+  readonly multicall3?: string
   readonly asset: AssetPreset
   /** What gas is paid in. On Arc this is the same dollar as the asset. */
   readonly nativeCurrency: NativeCurrency
@@ -58,6 +60,7 @@ export const NETWORKS: Readonly<Record<string, NetworkPreset>> = {
     rpcUrl: 'https://rpc.xlayer.tech',
     backupRpcUrls: ['https://xlayerrpc.okx.com'],
     explorer: 'https://www.oklink.com/x-layer',
+    multicall3: '0xcA11bde05977b3631167028862bE2a173976CA11',
     asset: {
       address: '0x4ae46a509f6b1d9056937ba4500cb143933d2dc8',
       symbol: 'USDG',
