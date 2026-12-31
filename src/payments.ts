@@ -155,6 +155,9 @@ export async function verifyPayment(
   if (auth.value !== BigInt(requirements.amount)) {
     return fail('authorization.value does not match the required amount')
   }
+  // Signed by anyone with a fresh key and no balance, it would verify, settle,
+  // and leave the relayer paying gas to move nothing.
+  if (auth.value <= 0n) return fail('the amount must be more than zero')
   const t = BigInt(now())
   if (t <= auth.validAfter) return fail('authorization not valid yet')
   if (t >= auth.validBefore) return fail('authorization expired')

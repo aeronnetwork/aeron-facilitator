@@ -198,6 +198,14 @@ describe('verifyPayment', () => {
     expect(poor.invalidReason).toContain('balance')
   })
 
+  it('a payment of nothing is refused, because the relayer would still pay its gas', async () => {
+    const auth = makeAuth({ value: 0n })
+    const free = makeRequirements({ maxAmountRequired: '0' })
+    const out = await verifyPayment(mockPublicClient(), domain, cfg, makePayment(auth, await signAuth(auth)), free)
+    expect(out.isValid).toBe(false)
+    expect(out.invalidReason).toMatch(/more than zero/)
+  })
+
   it('a wrong network or asset is rejected', async () => {
     const auth = makeAuth()
     const payment = makePayment(auth, await signAuth(auth))
