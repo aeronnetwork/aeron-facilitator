@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aeron Facilitator</title>
+<meta name="description" content="The x402 facilitator for X Layer. Verify and settle stablecoin payments, gasless for payers, non-custodial.">
+<link rel="icon" type="image/png" href="https://xlayer.aeron.sh/assets/favicon-64.png">
+<link rel="apple-touch-icon" href="https://xlayer.aeron.sh/assets/apple-touch-icon.png">
+<meta property="og:title" content="Aeron Facilitator">
+<meta property="og:description" content="Verify and settle. Gasless. USDG on X Layer.">
+<meta property="og:image" content="https://xlayer.aeron.sh/assets/og/aeron.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/css/product.css">
+<style>
+  /* one card per rail: the same service, read from two chains */
+  .rails{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+  @media (max-width:680px){.rails{grid-template-columns:1fr}}
+  .rail-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:12px}
+  .rail-head h3{font:600 17px var(--display)}
+  .rail-net{font:10px ui-monospace,Menlo,monospace;color:var(--mute)}
+  .rail-row{display:flex;justify-content:space-between;gap:12px;padding:8px 0;
+    border-bottom:1px dotted var(--hairline);font:11px ui-monospace,Menlo,monospace;
+    color:var(--ink);font-variant-numeric:tabular-nums}
+  .rail-row:last-child{border-bottom:0}
+  .rail-row b{font:600 9px var(--display);letter-spacing:.14em;text-transform:uppercase;color:var(--ash)}
+
+  /* the slip - the hero object. Not a card and not a screen: the piece of
+     paper a settlement leaves behind. Paper stock, tear line, wet stamp. */
+  .ho-scene{width:min(330px,74vw);aspect-ratio:330/420}
+  .ho-face{border-radius:4px;background:linear-gradient(172deg,#ffffff 0%,#f6f7f6 100%);color:var(--ink);
+    border:1px solid var(--hairline);box-shadow:0 1px 0 rgba(10,10,10,.06)}
+  .fs-top{background:var(--accent);padding:12px 18px;display:flex;justify-content:space-between;align-items:center}
+  .fs-brand{font:700 11px var(--display);letter-spacing:.14em;display:flex;align-items:center;gap:7px}
+  .fs-brand svg{height:13px;width:auto;fill:#0A0A0A;display:block}
+  .fs-no{font:10px ui-monospace,Menlo,monospace;color:rgba(10,10,10,.6)}
+  /* tear line: the paper is perforated under the header band */
+  .fs-tear{height:0;border-top:1px dashed rgba(10,10,10,.28);position:relative}
+  .fs-tear::before,.fs-tear::after{content:'';position:absolute;top:-6px;width:12px;height:12px;border-radius:50%;
+    background:var(--canvas);border:1px solid var(--hairline)}
+  .fs-tear::before{left:-7px}
+  .fs-tear::after{right:-7px}
+  .fs-body{flex:1;padding:18px 18px 0;position:relative}
+  .fs-row{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px dotted var(--hairline)}
+  .fs-k{font:600 9px var(--display);letter-spacing:.14em;text-transform:uppercase;color:var(--ash);padding-top:2px}
+  .fs-v{font:11px ui-monospace,Menlo,monospace;color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+  .fs-v b{font:600 15px var(--display);letter-spacing:-.01em}
+  .fs-stamp{position:absolute;right:8px;bottom:14px;transform:rotate(-11deg);
+    border:2px solid var(--accent-deep);border-radius:6px;padding:5px 10px 4px;
+    font:700 15px var(--display);letter-spacing:.16em;color:var(--accent-deep);opacity:.86;
+    box-shadow:inset 0 0 0 1px rgba(5,154,76,.35);animation:fs-ink 6s ease-in-out infinite}
+  .fs-stamp small{display:block;font:600 7px var(--display);letter-spacing:.18em;opacity:.75;margin-top:1px}
+  @keyframes fs-ink{0%,88%{opacity:.86}94%{opacity:.62}100%{opacity:.86}}
+  .fs-foot{padding:12px 18px 14px;border-top:1px solid var(--hairline-soft);
+    font:9.5px/1.7 ui-monospace,Menlo,monospace;color:var(--mute);word-break:break-all}
+  .fs-foot b{color:var(--charcoal);font-weight:600}
+  /* back of the slip: the three steps it took to be printed */
+  .fs-steps{flex:1;padding:20px 18px;display:flex;flex-direction:column;gap:0}
+  .fs-step{display:flex;gap:12px;padding:12px 0;border-bottom:1px dotted var(--hairline)}
+  .fs-step:last-of-type{border-bottom:0}
+  .fs-n{font:700 10px var(--display);color:var(--accent-deep);letter-spacing:.1em;padding-top:3px}
+  .fs-st h4{font:600 14px var(--display)}
+  .fs-st p{font:11px/1.5 ui-monospace,Menlo,monospace;color:var(--ash);margin-top:3px}
+  .fs-seal{margin-top:auto;text-align:center;font:600 9px var(--display);letter-spacing:.18em;color:var(--ash);
+    border-top:1px dashed var(--hairline);padding-top:12px}
+  @media (prefers-reduced-motion:reduce){.fs-stamp{animation:none}}
+</style>
+</head>
+<body>
+
+<div class="announce"><a href="https://web3.okx.com/xlayer">Now built for X Layer, chain 196 <span class="go">→</span></a></div>
+
+<nav class="nav"><div class="nav-inner">
+  <a class="brand" href="https://xlayer.aeron.sh/"><img src="/assets/aeron-lockup.svg" alt="AERON"></a>
+  <ul class="nav-links">
+    <li><a href="https://inference-xlayer.aeron.sh/">Inference</a></li>
+    <li><a href="/" aria-current="page">Facilitator</a></li>
+    <li><a href="https://xlayer.aeron.sh/wallet/">Wallet</a></li>
+    <li><a href="https://xlayer.aeron.sh/">aeron.sh</a></li>
+  </ul>
+  <a class="btn btn-sm btn-primary" href="https://xlayer.aeron.sh/wallet/">Get a wallet</a>
+</div></nav>
+
+<header class="hero"><div class="container hero-grid">
+  <div class="hero-copy">
+    <span class="eyebrow plate">Aeron Facilitator · X Layer</span>
+    <h1>Verify and settle. <mark>Gasless.</mark></h1>
+    <p class="lede">The x402 facilitator for X Layer. Signed USDG authorizations are verified onchain and settled by our relayer. Funds move payer to merchant; we never hold them.</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="#integrate">Integrate</a>
+      <a class="btn btn-outline" href="#live">Live status</a>
+    </div>
+  </div>
+  <div class="hero-object">
+    <div class="ho-scene" aria-hidden="true">
+      <div class="ho-float"><div class="ho-flip">
+        <div class="ho-face ho-front">
+          <div class="fs-top">
+            <span class="fs-brand"><svg viewBox="0 0 96 96"><path d="M17 89V46A31 31 0 0 1 79 46V89" fill="none" stroke="#5a27e0" stroke-width="17"/><path d="M48 40C53 50 62 56 62 66A14 14 0 0 1 34 66C34 56 43 50 48 40Z" fill="#ffd84d"/></svg>SETTLEMENT SLIP</span>
+            <span class="fs-no">x402 &middot; exact</span>
+          </div>
+          <div class="fs-tear"></div>
+          <div class="fs-body">
+            <div class="fs-row"><span class="fs-k">Amount</span><span class="fs-v"><b>0.004 USDG</b></span></div>
+            <div class="fs-row"><span class="fs-k">From</span><span class="fs-v">payer 0x7a1c&hellip;9e42</span></div>
+            <div class="fs-row"><span class="fs-k">To</span><span class="fs-v">merchant 0x3fd0&hellip;b118</span></div>
+            <div class="fs-row"><span class="fs-k">Gas</span><span class="fs-v">paid by relayer</span></div>
+            <div class="fs-row"><span class="fs-k">Network</span><span class="fs-v">eip155:196</span></div>
+            <div class="fs-stamp">SETTLED<small>ONE TRANSACTION</small></div>
+          </div>
+          <div class="fs-foot">Illustrative slip</div>
+        </div>
+        <div class="ho-face ho-back">
+          <div class="fs-top">
+            <span class="fs-brand"><svg viewBox="0 0 96 96"><path d="M17 89V46A31 31 0 0 1 79 46V89" fill="none" stroke="#5a27e0" stroke-width="17"/><path d="M48 40C53 50 62 56 62 66A14 14 0 0 1 34 66C34 56 43 50 48 40Z" fill="#ffd84d"/></svg>HOW IT PRINTS</span>
+            <span class="fs-no">3 steps</span>
+          </div>
+          <div class="fs-tear"></div>
+          <div class="fs-steps">
+            <div class="fs-step"><span class="fs-n">01</span><div class="fs-st"><h4>Verify</h4><p>EIP-712 signature, nonce, window, balance</p></div></div>
+            <div class="fs-step"><span class="fs-n">02</span><div class="fs-st"><h4>Settle</h4><p>relayer submits transferWithAuthorization</p></div></div>
+            <div class="fs-step"><span class="fs-n">03</span><div class="fs-st"><h4>Done</h4><p>USDG lands at payTo, no custody</p></div></div>
+            <div class="fs-seal">NON-CUSTODIAL &middot; GASLESS FOR PAYERS</div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+  </div>
+</div></header>
+
+<section id="live"><div class="container">
+  <div class="section-head"><span class="eyebrow">Status</span><h2>The rail, live.</h2>
+    <p>A payment names the chain it belongs to; this facilitator answers on that one.</p></div>
+  <div class="rails" id="rails"></div>
+</div></section>
+
+<section id="how"><div class="container">
+  <div class="section-head"><span class="eyebrow">Mechanics</span><h2>Three steps, one transaction.</h2></div>
+  <div class="grid3">
+    <div class="card"><span class="n">01</span><h3>Verify</h3>
+      <p>Signature recovered against the token's EIP-712 domain. Nonce, time window, and balance checked onchain.</p></div>
+    <div class="card"><span class="n">02</span><h3>Settle</h3>
+      <p>The relayer submits transferWithAuthorization and pays the gas — OKB on X Layer. Payers never hold it.</p></div>
+    <div class="card"><span class="n">03</span><h3>Done</h3>
+      <p>The stablecoin lands at the merchant's payTo address. One transaction, no custody.</p></div>
+  </div>
+</div></section>
+
+<section id="integrate"><div class="container">
+  <div class="section-head"><span class="eyebrow">Integrate</span><h2>Point your server at it.</h2>
+    <p>Any x402 resource server can charge agents through this facilitator.</p></div>
+  <pre>GET  <b>/supported</b>   payment kinds this facilitator settles
+POST <b>/verify</b>      { x402Version, paymentPayload, paymentRequirements }
+POST <b>/settle</b>      same body; returns { success, transaction, network }</pre>
+</div></section>
+
+<section id="endpoints"><div class="container">
+  <div class="section-head"><span class="eyebrow">API</span><h2>Four endpoints.</h2></div>
+  <ul class="plain">
+    <li><code>GET /supported</code>: scheme exact, on eip155:196</li>
+    <li><code>POST /verify</code>: full cryptographic + onchain checks, no state change</li>
+    <li><code>POST /settle</code>: verify then submit; relayer pays gas</li>
+    <li><code>GET /status</code>: every rail — asset, settlement mode, relayer, gas left</li>
+  </ul>
+</div></section>
+
+<footer class="site"><div class="container">
+  <img src="/assets/aeron-lockup.svg" alt="AERON">
+  <div class="f-links">
+    <a href="https://inference-xlayer.aeron.sh/">Inference</a>
+    <a href="/">Facilitator</a>
+    <a href="https://xlayer.aeron.sh/wallet/">Wallet</a>
+    <a href="https://xlayer.aeron.sh/">aeron.sh</a>
+  </div>
+  <span class="fine">© 2026 Aeron · Payments for AI agents on X Layer. <span id="asset"></span></span>
+</div></footer>
+
+<script>
+(function(){
+  function row(k, v){ return '<div class="rail-row"><b>' + k + '</b><span>' + v + '</span></div>' }
+  fetch('/status').then(function(r){ return r.json() }).then(function(s){
+    var rails = s.networks || [s]
+    document.getElementById('rails').innerHTML = rails.map(function(n){
+      var gas = n.relayerNative ? Number(n.relayerNative).toFixed(6) + ' ' + n.gasSymbol : 'n/a'
+      return '<div class="card">' +
+        '<div class="rail-head"><h3>' + n.chain + '</h3><span class="rail-net">' + n.network + '</span></div>' +
+        row('Asset', n.assetSymbol + ' ' + n.asset.slice(0, 10) + '…') +
+        row('Settlement', n.settlement) +
+        row('Relayer gas', gas) +
+      '</div>'
+    }).join('')
+    document.getElementById('asset').textContent = rails.map(function(n){
+      return n.assetSymbol + ' on ' + n.chain
+    }).join(' · ')
+  }).catch(function(){})
+})()
+</script>
+</body>
+</html>

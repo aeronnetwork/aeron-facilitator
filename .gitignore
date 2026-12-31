@@ -1,0 +1,8 @@
+node_modules/
+coverage/
+.wrangler/
+
+# Secrets. Production values live in `wrangler secret put`, never in the repo.
+.dev.vars
+.env
+.DS_Store

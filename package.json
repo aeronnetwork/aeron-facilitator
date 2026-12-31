@@ -1,0 +1,33 @@
+{
+  "name": "aeron-facilitator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Aeron Facilitator: x402 verify and settle for USDG on X Layer",
+  "license": "MIT",
+  "homepage": "https://github.com/aeronnetwork/aeron-facilitator",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aeronnetwork/aeron-facilitator.git"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 4175 --inspector-port 9230",
+    "deploy": "wrangler deploy",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage",
+    "typecheck": "tsc --noEmit",
+    "check:token": "tsx scripts/check-token.ts"
+  },
+  "dependencies": {
+    "viem": "^2.44.3",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "@vitest/coverage-v8": "^3.2.4",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4",
+    "wrangler": "^4.127.0"
+  }
+}

@@ -1,0 +1,18 @@
+# Local values for `wrangler dev`. In production these are set with
+# `wrangler secret put <NAME>` (secrets) or in wrangler.jsonc (vars).
+#
+# The chains' constants come from the presets named here — see src/networks.ts.
+# NETWORKS serves several at once, in the order it advertises them; NETWORK
+# serves one. Production runs both rails:
+#   NETWORKS=xlayer
+NETWORK=xlayer
+# With several networks, anything that describes a chain must name it:
+# ARC_MAINNET_RPC_URL_PRIMARY, XLAYER_TOKEN_NAME. An unscoped ASSET_ADDRESS
+# or TOKEN_NAME is refused, because it would be applied to a chain it does not
+# describe.
+# Keyed endpoint, tried before the public one. Optional locally, needed in
+# production, where the public RPC rate-limits Cloudflare's shared egress.
+# RPC_URL_PRIMARY=https://xlayer-mainnet.g.alchemy.com/v2/your-key
+# Relayer signs settlement transactions and pays gas. Leave empty for verify-only mode.
+# On Arc the gas it spends is USDC, not OKB.
+RELAYER_PRIVATE_KEY=

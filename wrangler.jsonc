@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "aeron-facilitator-xlayer",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-08-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "rules": [{ "type": "Text", "globs": ["**/*.html", "**/*.css", "**/*.svg"], "fallthrough": true }],
+  "workers_dev": false,
+  "observability": { "enabled": true },
+  /*
+   * Chain constants live in src/networks.ts. NETWORKS names the presets this
+   * Worker serves at once, in the order it advertises them, and a payment is
+   * routed by the network its requirements name. This deployment serves USDG on
+   * X Layer; add "arc-mainnet" to the list to settle USDC on Arc beside it.
+   *
+   * x402.aeron.sh belongs to the live Robinhood Chain facilitator. Never name
+   * it here: a deploy would take it over.
+   *
+   * The token address and its pinned EIP-712 domain used to be spelled out
+   * here. They are the preset's own values, and under several networks an
+   * unscoped one describes no single chain, so they are gone: config.ts
+   * refuses them and the presets answer instead. A per-chain override is
+   * still possible, prefixed — ARC_MAINNET_RPC_URL_PRIMARY, XLAYER_TOKEN_NAME.
+   */
+  "vars": {
+    "NETWORKS": "xlayer"
+  },
+  "routes": [{ "pattern": "x402-xlayer.aeron.sh", "custom_domain": true }]
+}
