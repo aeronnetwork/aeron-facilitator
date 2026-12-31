@@ -14,6 +14,7 @@ import { TRANSFER_WITH_AUTHORIZATION_TYPES, type Authorization, type Eip712Domai
 import { paymentPayloadSchema, requirementsSchema } from '../src/payments.js'
 import { bringUpRails } from '../src/rails.js'
 import { handle, type AppDeps, type NetworkDeps } from '../src/routes.js'
+import type { Limits } from '../src/limits.js'
 
 const USDG = '0x4ae46a509f6b1d9056937ba4500cb143933d2dc8'
 const ARC_USDC = '0x3600000000000000000000000000000000000000'
@@ -175,7 +176,7 @@ describe('routing a payment to its rail', () => {
     const build = (cfg: (typeof usdgCfg)): NetworkDeps => ({
       cfg: cfg!,
       publicClient: client(10_000n),
-      walletClient: null,
+      broadcast: null,
       domain: domains[cfg!.network]!,
       relayerAddress: relayers[cfg!.network] ?? null,
     })
@@ -237,6 +238,53 @@ describe('routing a payment to its rail', () => {
     expect(out.errorReason).toContain('no relayer key')
   })
 
+  const limitsWith = (over: Partial<Limits>): Limits => {
+    const open = async () => true
+    return { verifyCaller: open, settleCaller: open, ...over }
+  }
+
+  it('a caller over its limit gets a 429 that says nothing was sent', async () => {
+    const limits = limitsWith({ verifyCaller: async () => false, settleCaller: async () => false })
+    const payload = await body('eip155:196', USDG)
+    const verified = await post('/verify', payload, { ...rails(), limits })
+    expect(verified.status).toBe(429)
+    expect(verified.headers.get('retry-after')).toBe('60')
+    expect(await verified.json()).toMatchObject({ isValid: false })
+    const settled = await post('/settle', payload, { ...rails(), limits })
+    expect(settled.status).toBe(429)
+    expect(await settled.json()).toMatchObject({ success: false, transaction: '' })
+  })
+
+  const railsAsking = (admits: (payer: string) => Promise<boolean>): AppDeps => {
+    const base = rails()
+    return { ...base, networks: base.networks.map((n) => ({ ...n, admits })) }
+  }
+
+  it('/verify refuses a payer near its cap, before the seller does the work', async () => {
+    const res = await post('/verify', await body('eip155:196', USDG), railsAsking(async () => false))
+    expect(res.status).toBe(429)
+    expect(await res.json()).toMatchObject({ isValid: false })
+  })
+
+  it('/settle passes on a refusal by the queue as a definite one', async () => {
+    const base = rails()
+    const broadcast = async () => ({ ok: false as const, reason: 'over its settlement limit' })
+    const networks = base.networks.map((n) => ({ ...n, broadcast }))
+    const res = await post('/settle', await body('eip155:196', USDG), { ...base, networks })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ success: false, transaction: '', errorReason: 'over its settlement limit' })
+  })
+
+  it('an invalid payment never reaches the queue', async () => {
+    const asked: string[] = []
+    const real = await body('eip155:196', USDG)
+    const forged = { ...real, paymentPayload: { ...real.paymentPayload,
+      payload: { ...real.paymentPayload.payload, signature: `0x${'11'.repeat(64)}1b` } } }
+    const res = await post('/verify', forged, railsAsking(async (p) => { asked.push(p); return true }))
+    expect(await res.json()).toMatchObject({ isValid: false, invalidReason: 'invalid signature' })
+    expect(asked).toEqual([])
+  })
+
   it('/supported advertises both kinds', async () => {
     const res = await get('/supported')
     const out = (await res.json()) as { kinds: unknown[]; signers: unknown }
@@ -293,7 +341,7 @@ describe('routing a payment to its rail', () => {
 describe('bringing the rails up', () => {
   const configs = loadConfigs({ NETWORKS: BOTH })
   const railOf = (cfg: (typeof configs)[number]): NetworkDeps =>
-    ({ cfg, publicClient: {}, walletClient: null, domain: {}, relayerAddress: null }) as unknown as NetworkDeps
+    ({ cfg, publicClient: {}, broadcast: null, domain: {}, relayerAddress: null }) as unknown as NetworkDeps
 
   it('builds the rails again for every request, because a client must not outlive one', async () => {
     let built = 0

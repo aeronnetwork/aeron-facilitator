@@ -1,9 +1,7 @@
-import type { Address, Hex, PublicClient, WalletClient } from 'viem'
-import { TOKEN_ABI } from './abi.js'
-import { splitSignature } from './eip3009.js'
-import { toAuthorization, type PaymentPayload } from './payments.js'
-import { feeOverrides } from './fees.js'
-import type { AppConfig } from './config.js'
+import type { Hex, PublicClient } from 'viem'
+import type { PaymentPayload } from './payments.js'
+import { publicReason } from './reason.js'
+import type { Broadcaster } from './relayer.js'
 
 export type SettleOutcome = {
   readonly success: boolean
@@ -17,53 +15,33 @@ export type SettleOutcome = {
  */
 export async function settlePayment(
   publicClient: PublicClient,
-  walletClient: WalletClient | null,
-  cfg: AppConfig,
+  broadcast: Broadcaster | null,
   payment: PaymentPayload,
 ): Promise<SettleOutcome> {
-  if (!walletClient || !walletClient.account) {
+  if (!broadcast) {
     return { success: false, transaction: null, errorReason: 'settlement disabled: no relayer key configured' }
   }
   /*
    * Broadcasting and waiting are two failures, not one.
    *
-   * An error before the transfer is broadcast proves the payer kept their
-   * money: nothing was submitted and the authorization's nonce is untouched.
-   * An error after it proves nothing at all — the relayer has already put
-   * transferWithAuthorization on the wire, and a receipt wait that times out
-   * says only that we stopped watching, not that it failed to land.
+   * A refusal from the queue proves the payer kept their money: nothing was
+   * submitted and the authorization's nonce is untouched. An error after the
+   * broadcast proves nothing at all — transferWithAuthorization is already on
+   * the wire, and a receipt wait that times out says only that we stopped
+   * watching, not that it failed to land.
    *
    * Reporting the second as `transaction: null` collapses them, and a caller
    * reading that tells its payer they were not charged while the transfer
    * settles seconds later. So the hash goes back either way: a caller holding
    * one can resolve it against the chain, and the nonce is the tiebreaker.
+   *
+   * A broadcast that throws is neither. The queue never answered, so nothing
+   * is known, and the error goes up to become a 503 rather than a verdict.
    */
-  let hash: Hex
-  try {
-    const auth = toAuthorization(payment)
-    const { v, r, s } = splitSignature(payment.payload.signature as Hex)
-    // Pricing is part of broadcasting: a fee under the chain's floor leaves
-    // the transfer pending rather than failing, so it belongs inside the
-    // "nothing left the relayer" guard below.
-    const fees = await feeOverrides(publicClient, cfg)
-    hash = await walletClient.writeContract({
-      ...fees,
-      address: cfg.ASSET_ADDRESS as Address,
-      abi: TOKEN_ABI,
-      functionName: 'transferWithAuthorization',
-      args: [auth.from, auth.to, auth.value, auth.validAfter, auth.validBefore, auth.nonce, v, r, s],
-      chain: walletClient.chain,
-      account: walletClient.account,
-    })
-  } catch (err) {
-    // Nothing left the relayer. This is the one failure we may call definite.
-    return {
-      success: false,
-      transaction: null,
-      errorReason: err instanceof Error ? err.message : 'settlement failed',
-    }
-  }
+  const sent = await broadcast(payment)
+  if (!sent.ok) return { success: false, transaction: null, errorReason: sent.reason }
 
+  const { hash } = sent
   try {
     const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 60_000 })
     if (receipt.status !== 'success') {
@@ -71,7 +49,7 @@ export async function settlePayment(
     }
     return { success: true, transaction: hash }
   } catch (err) {
-    const reason = err instanceof Error ? err.message : 'receipt unavailable'
+    const reason = publicReason(err, 'receipt unavailable')
     return {
       success: false,
       transaction: hash,
