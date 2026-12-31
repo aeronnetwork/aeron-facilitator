@@ -5,16 +5,16 @@ export type Limiter = (key: string) => Promise<boolean>
 export type RateLimitBinding = { limit(options: { key: string }): Promise<{ success: boolean }> }
 
 /**
+ * A first, approximate filter by caller. What bounds the gas is settle-caps.ts.
+ *
  * /verify is held tighter than /settle on purpose. A seller verifies, does the
- * work, then settles, so a refusal has to come at the first step: a 429 at the
+ * work, then settles, so a refusal has to come at the first step: one at the
  * second would leave the seller unpaid for work already delivered. The numbers
  * are in wrangler.jsonc.
  */
 export type Limits = {
   readonly verifyCaller: Limiter
   readonly settleCaller: Limiter
-  readonly verifyPayer: Limiter
-  readonly settlePayer: Limiter
 }
 
 /** The limiter protects the gas budget; losing it is no reason to stop paying. */

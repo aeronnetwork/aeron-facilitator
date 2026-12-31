@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { DEFAULT_NETWORK, resolveNetwork, type NativeCurrency } from './networks.js'
+import { DEFAULT_CAPS, type Caps } from './settle-caps.js'
 
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/, 'must be a 0x address')
 
@@ -45,6 +46,10 @@ const envSchema = z.object({
   TOKEN_NAME: optional(z.string().min(1)),
   TOKEN_VERSION: optional(z.string().min(1)),
 
+  /** Hard caps on settlements sent, kept by the relayer's queue. */
+  MAX_SETTLES_PER_PAYER_MINUTE: optional(z.coerce.number().int().positive()),
+  MAX_SETTLES_PER_HOUR: optional(z.coerce.number().int().positive()),
+
   PORT: z.coerce.number().int().min(1).max(65535).default(4175),
 })
 
@@ -66,6 +71,7 @@ export type AppConfig = {
   readonly RELAYER_PRIVATE_KEY?: string | undefined
   readonly TOKEN_NAME?: string | undefined
   readonly TOKEN_VERSION?: string | undefined
+  readonly CAPS: Caps
   readonly PORT: number
   readonly EXPLORER: string
   readonly MULTICALL3?: string | undefined
@@ -109,6 +115,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     // An address given without a domain must not inherit the preset's: a
     // pinned name from the wrong token fails every signature it checks.
     ...domainFor(e, preset.asset),
+    CAPS: {
+      payerPerMinute: e.MAX_SETTLES_PER_PAYER_MINUTE ?? DEFAULT_CAPS.payerPerMinute,
+      totalPerHour: e.MAX_SETTLES_PER_HOUR ?? DEFAULT_CAPS.totalPerHour,
+    },
     PORT: e.PORT,
     EXPLORER: preset.explorer,
     MULTICALL3: chainId === preset.chainId ? preset.multicall3 : undefined,

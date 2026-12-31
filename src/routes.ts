@@ -10,7 +10,7 @@ import {
   type PaymentPayload,
   type Requirements,
 } from './payments.js'
-import type { Broadcaster } from './relayer.js'
+import type { Admission, Broadcaster } from './relayer.js'
 import { settlePayment } from './settle.js'
 
 /** Everything needed to verify and settle on one chain. */
@@ -19,6 +19,7 @@ export type NetworkDeps = {
   readonly publicClient: PublicClient
   /** Null without a relayer key: the rail then verifies and does not settle. */
   readonly broadcast: Broadcaster | null
+  readonly admits?: Admission | undefined
   readonly domain: Eip712Domain
   readonly relayerAddress: string | null
 }
@@ -165,8 +166,8 @@ async function verify(deps: AppDeps, request: Request): Promise<Response> {
     parsed.payment,
     parsed.requirements,
   )
-  // Counted once the signature holds, or anyone could use up a payer's limit.
-  if (outcome.payer && deps.limits && !(await deps.limits.verifyPayer(outcome.payer.toLowerCase()))) {
+  // Say no here, before the seller does the work, rather than at /settle.
+  if (outcome.isValid && outcome.payer && rail.admits && !(await rail.admits(outcome.payer))) {
     return verifyLimited()
   }
   return json({
@@ -213,9 +214,6 @@ async function settle(deps: AppDeps, request: Request): Promise<Response> {
       network: cfg.network,
       errorReason: verified.invalidReason,
     })
-  }
-  if (verified.payer && deps.limits && !(await deps.limits.settlePayer(verified.payer.toLowerCase()))) {
-    return settleLimited(cfg.network)
   }
   const outcome = await settlePayment(publicClient, broadcast, parsed.payment)
   return json({

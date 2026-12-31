@@ -240,7 +240,7 @@ describe('routing a payment to its rail', () => {
 
   const limitsWith = (over: Partial<Limits>): Limits => {
     const open = async () => true
-    return { verifyCaller: open, settleCaller: open, verifyPayer: open, settlePayer: open, ...over }
+    return { verifyCaller: open, settleCaller: open, ...over }
   }
 
   it('a caller over its limit gets a 429 that says nothing was sent', async () => {
@@ -255,33 +255,34 @@ describe('routing a payment to its rail', () => {
     expect(await settled.json()).toMatchObject({ success: false, transaction: '' })
   })
 
-  it('a payer over its limit is refused before anything is broadcast', async () => {
-    const limits = limitsWith({ verifyPayer: async () => false, settlePayer: async () => false })
-    const payload = await body('eip155:196', USDG)
-    let sent = 0
+  const railsAsking = (admits: (payer: string) => Promise<boolean>): AppDeps => {
     const base = rails()
-    const networks = base.networks.map((n) => ({
-      ...n, broadcast: async () => { sent++; return { ok: false as const, reason: 'unused' } },
-    }))
-    expect((await post('/verify', payload, { ...base, networks, limits })).status).toBe(429)
-    expect((await post('/settle', payload, { ...base, networks, limits })).status).toBe(429)
-    expect(sent).toBe(0)
+    return { ...base, networks: base.networks.map((n) => ({ ...n, admits })) }
+  }
+
+  it('/verify refuses a payer near its cap, before the seller does the work', async () => {
+    const res = await post('/verify', await body('eip155:196', USDG), railsAsking(async () => false))
+    expect(res.status).toBe(429)
+    expect(await res.json()).toMatchObject({ isValid: false })
   })
 
-  it('a forged signature does not count against the payer it names', async () => {
-    const counted: string[] = []
-    const count = async (key: string) => { counted.push(key); return true }
-    const limits = limitsWith({ verifyPayer: count, settlePayer: count })
+  it('/settle passes on a refusal by the queue as a definite one', async () => {
+    const base = rails()
+    const broadcast = async () => ({ ok: false as const, reason: 'over its settlement limit' })
+    const networks = base.networks.map((n) => ({ ...n, broadcast }))
+    const res = await post('/settle', await body('eip155:196', USDG), { ...base, networks })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ success: false, transaction: '', errorReason: 'over its settlement limit' })
+  })
+
+  it('an invalid payment never reaches the queue', async () => {
+    const asked: string[] = []
     const real = await body('eip155:196', USDG)
-    const signature = `0x${'11'.repeat(64)}1b`
-    const forged = {
-      ...real,
-      paymentPayload: { ...real.paymentPayload, accepted: real.paymentRequirements,
-        payload: { ...real.paymentPayload.payload, signature } },
-    }
-    await post('/verify', forged, { ...rails(), limits })
-    await post('/settle', forged, { ...rails(), limits })
-    expect(counted).toEqual([])
+    const forged = { ...real, paymentPayload: { ...real.paymentPayload,
+      payload: { ...real.paymentPayload.payload, signature: `0x${'11'.repeat(64)}1b` } } }
+    const res = await post('/verify', forged, railsAsking(async (p) => { asked.push(p); return true }))
+    expect(await res.json()).toMatchObject({ isValid: false, invalidReason: 'invalid signature' })
+    expect(asked).toEqual([])
   })
 
   it('/supported advertises both kinds', async () => {

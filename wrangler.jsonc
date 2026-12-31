@@ -23,7 +23,10 @@
    * still possible, prefixed — ARC_MAINNET_RPC_URL_PRIMARY, XLAYER_TOKEN_NAME.
    */
   "vars": {
-    "NETWORKS": "xlayer"
+    "NETWORKS": "xlayer",
+    // Hard caps on settlements sent, kept by the relayer's queue.
+    "MAX_SETTLES_PER_PAYER_MINUTE": "120",
+    "MAX_SETTLES_PER_HOUR": "3000"
   },
   /*
    * The relayer's nonce queue: one object per relayer and chain, so two
@@ -34,15 +37,14 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayerQueueObject"] }],
   /*
-   * Requests per minute, counted in each Cloudflare location. Keep the verify
-   * limits under the settle ones: a seller has to be refused before it does
+   * Requests per minute by caller. Approximate: parallel requests get past it,
+   * and what bounds the gas is the caps in vars. Keep the verify limit under
+   * the settle one: a seller has to be refused before it does
    * the work, not after. See src/limits.ts.
    */
   "ratelimits": [
     { "name": "VERIFY_CALLER_LIMIT", "namespace_id": "19601", "simple": { "limit": 300, "period": 60 } },
-    { "name": "SETTLE_CALLER_LIMIT", "namespace_id": "19602", "simple": { "limit": 600, "period": 60 } },
-    { "name": "VERIFY_PAYER_LIMIT", "namespace_id": "19603", "simple": { "limit": 60, "period": 60 } },
-    { "name": "SETTLE_PAYER_LIMIT", "namespace_id": "19604", "simple": { "limit": 120, "period": 60 } }
+    { "name": "SETTLE_CALLER_LIMIT", "namespace_id": "19602", "simple": { "limit": 600, "period": 60 } }
   ],
   "routes": [{ "pattern": "x402.aeron.network", "custom_domain": true }]
 }

@@ -67,19 +67,27 @@ once and both callers get the same hash. If the network drops a transaction,
 the queue starts again from the chain's own count after 30 seconds. A payment
 that waits more than 15 seconds for its turn is refused, with nothing sent.
 
-## Rate limits
+## Limits
 
-Set in `wrangler.jsonc`, per minute, counted in each Cloudflare location:
+What bounds the relayer's gas is two caps kept by its queue, which are exact
+because every settlement passes through it:
 
-| | `/verify` | `/settle` |
+| Var | Default | Counts |
 |---|---|---|
-| Per caller (IP, IPv6 /64, or Worker zone) | 300 | 600 |
-| Per payer, once the signature holds | 60 | 120 |
+| `MAX_SETTLES_PER_PAYER_MINUTE` | 120 | transfers sent for one payer |
+| `MAX_SETTLES_PER_HOUR` | 3000 | transfers sent for everyone |
 
-Over the limit is a `429` with `retry-after`, and nothing is sent. Keep
-`/verify` the tighter of the two: sellers do the work between the calls, so a
-refusal has to come before it. These limits slow a drain of the relayer's gas;
-they do not cap it, so keep its balance small.
+At 0.02 gwei the hourly cap is about 0.006 OKB. It is shared: someone with
+enough funded wallets can use it up and make others wait, which is the price of
+not letting them empty the relayer.
+
+Sellers do the work between `/verify` and `/settle`, so `/verify` answers `429`
+earlier than that, at half the payer cap or nine tenths of the hourly one. A
+settlement over a cap is refused with an empty `transaction`: nothing was sent.
+
+In front of that, `wrangler.jsonc` limits each caller (IP, IPv6 /64, or Worker
+zone) to about 300 `/verify` and 600 `/settle` a minute. Cloudflare counts these
+approximately, and parallel requests can go well past them.
 
 ## Configuration
 

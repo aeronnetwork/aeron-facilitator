@@ -4,7 +4,7 @@ import type { Eip712Domain } from './eip3009.js'
 import { loadConfigs, type AppConfig } from './config.js'
 import { limiter, type Limits, type RateLimitBinding } from './limits.js'
 import { bringUpRails } from './rails.js'
-import { createBroadcaster, type RelayerNamespace } from './relayer.js'
+import { createAdmission, createBroadcaster, type RelayerNamespace } from './relayer.js'
 import { handle, type AppDeps, type NetworkDeps } from './routes.js'
 import pageHtml from './page/index.html'
 import { ASSETS } from './assets.js'
@@ -16,8 +16,6 @@ export type Bindings = {
   readonly RELAYER_QUEUE: RelayerNamespace
   readonly VERIFY_CALLER_LIMIT: RateLimitBinding
   readonly SETTLE_CALLER_LIMIT: RateLimitBinding
-  readonly VERIFY_PAYER_LIMIT: RateLimitBinding
-  readonly SETTLE_PAYER_LIMIT: RateLimitBinding
 }
 
 export type Env = {
@@ -57,8 +55,6 @@ const domains = new Map<string, Eip712Domain>()
 const limitsFor = (env: Bindings): Limits => ({
   verifyCaller: limiter(env.VERIFY_CALLER_LIMIT),
   settleCaller: limiter(env.SETTLE_CALLER_LIMIT),
-  verifyPayer: limiter(env.VERIFY_PAYER_LIMIT),
-  settlePayer: limiter(env.SETTLE_PAYER_LIMIT),
 })
 
 async function buildNetwork(cfg: AppConfig, queue: RelayerNamespace): Promise<NetworkDeps> {
@@ -67,7 +63,8 @@ async function buildNetwork(cfg: AppConfig, queue: RelayerNamespace): Promise<Ne
   const domain = domains.get(key) ?? (await resolveTokenDomain(publicClient, cfg))
   domains.set(key, domain)
   const broadcast = relayer ? createBroadcaster(queue, cfg, relayer.address) : null
-  return { cfg, publicClient, broadcast, domain, relayerAddress: relayer?.address ?? null }
+  const admits = relayer ? createAdmission(queue, cfg, relayer.address) : undefined
+  return { cfg, publicClient, broadcast, admits, domain, relayerAddress: relayer?.address ?? null }
 }
 
 /**

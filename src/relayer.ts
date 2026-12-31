@@ -11,6 +11,7 @@ import {
   type Broadcast,
   type QueueStore,
   type RelayerChain,
+  type RelayerQueue,
   type SendFailure,
 } from './relayer-queue.js'
 
@@ -35,6 +36,9 @@ export function readSendError(err: unknown): SendFailure | null {
   const answered = err.walk((e) => (e as Error).name === 'RpcRequestError')
   return { kind: answered ? 'rejected' : 'unknown', reason }
 }
+
+/** Asks the queue whether a seller should start work for this payer. */
+export type Admission = (payer: Address) => Promise<boolean>
 
 /** The chain as the queue needs it, for one payment. */
 export function relayerChain(
@@ -98,23 +102,34 @@ export function relayerChain(
  * only this Worker reaches it, with a payment it has already verified.
  */
 export class RelayerQueueObject {
-  private readonly queue
+  private readonly queues = new Map<string, RelayerQueue>()
 
   constructor(
-    state: { readonly storage: QueueStore },
+    private readonly state: { readonly storage: QueueStore },
     private readonly env: unknown,
-  ) {
-    this.queue = createRelayerQueue(state.storage)
+  ) {}
+
+  /** One for the life of the object: the queue is what puts payments in line. */
+  private queueFor(cfg: AppConfig): RelayerQueue {
+    const queue = this.queues.get(cfg.networkKey) ?? createRelayerQueue(this.state.storage, Date.now, cfg.CAPS)
+    this.queues.set(cfg.networkKey, queue)
+    return queue
   }
 
   async fetch(request: Request): Promise<Response> {
-    const { networkKey, payment } = (await request.json()) as { networkKey: string; payment: PaymentPayload }
+    const { networkKey, payment, payer } = (await request.json()) as {
+      networkKey: string
+      payment?: PaymentPayload
+      payer?: Address
+    }
     const cfg = loadConfigs(this.env as NodeJS.ProcessEnv).find((c) => c.networkKey === networkKey)
     if (!cfg) throw new Error(`no such network: ${networkKey}`)
+    if (payer) return Response.json({ admits: await this.queueFor(cfg).admits(payer) })
+    if (!payment) throw new Error('neither a payment nor a payer')
     const { publicClient, walletClient } = createClients(cfg)
     if (!walletClient) throw new Error('no relayer key configured')
     const chain = relayerChain(publicClient, walletClient, cfg, payment)
-    return Response.json(await this.queue.submit(toAuthorization(payment), chain))
+    return Response.json(await this.queueFor(cfg).submit(toAuthorization(payment), chain))
   }
 }
 
@@ -123,14 +138,20 @@ export type RelayerNamespace = {
   get(id: unknown): { fetch(url: string, init: RequestInit): Promise<Response> }
 }
 
-export function createBroadcaster(queue: RelayerNamespace, cfg: AppConfig, relayer: string): Broadcaster {
-  return async (payment) => {
-    const stub = queue.get(queue.idFromName(`${cfg.CHAIN_ID}:${relayer.toLowerCase()}`))
-    const res = await stub.fetch('https://relayer/submit', {
-      method: 'POST',
-      body: JSON.stringify({ networkKey: cfg.networkKey, payment }),
-    })
-    if (!res.ok) throw new Error(`relayer queue HTTP ${res.status}`)
-    return (await res.json()) as Broadcast
-  }
+async function askQueue(queue: RelayerNamespace, cfg: AppConfig, relayer: string, body: object): Promise<unknown> {
+  const stub = queue.get(queue.idFromName(`${cfg.CHAIN_ID}:${relayer.toLowerCase()}`))
+  const res = await stub.fetch('https://relayer/', {
+    method: 'POST',
+    body: JSON.stringify({ networkKey: cfg.networkKey, ...body }),
+  })
+  if (!res.ok) throw new Error(`relayer queue HTTP ${res.status}`)
+  return res.json()
 }
+
+export const createBroadcaster =
+  (queue: RelayerNamespace, cfg: AppConfig, relayer: string): Broadcaster =>
+  async (payment) => (await askQueue(queue, cfg, relayer, { payment })) as Broadcast
+
+export const createAdmission =
+  (queue: RelayerNamespace, cfg: AppConfig, relayer: string): Admission =>
+  async (payer) => ((await askQueue(queue, cfg, relayer, { payer })) as { admits: boolean }).admits

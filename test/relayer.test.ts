@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { HttpRequestError, parseTransaction, RpcRequestError, TimeoutError, type Hex } from 'viem'
 import { loadConfig } from '../src/config.js'
-import { createBroadcaster, readSendError, RelayerQueueObject, type RelayerNamespace } from '../src/relayer.js'
+import { createAdmission, createBroadcaster, readSendError, RelayerQueueObject, type RelayerNamespace } from '../src/relayer.js'
 import type { PaymentPayload } from '../src/payments.js'
 import type { QueueStore } from '../src/relayer-queue.js'
 
@@ -37,7 +37,7 @@ describe('the relayer object', () => {
 
   const key = generatePrivateKey()
   const relayer = privateKeyToAccount(key).address
-  const env = { NETWORK: 'xlayer', RPC_URL: url, RELAYER_PRIVATE_KEY: key }
+  const env = { NETWORK: 'xlayer', RPC_URL: url, RELAYER_PRIVATE_KEY: key, MAX_SETTLES_PER_PAYER_MINUTE: '16' }
   const cfg = loadConfig(env)
 
   const payment = (n: number): PaymentPayload => ({
@@ -94,6 +94,8 @@ describe('the relayer object', () => {
     )
     expect(out.filter((o) => !o.ok)).toEqual([])
     expect(nonces).toEqual([3, 4, 5, 6, 7, 8, 9, 10])
+    expect(await createAdmission(queue, cfg, relayer)(payment(0).payload.authorization.from as Hex)).toBe(false)
+    expect(await createAdmission(queue, cfg, relayer)(relayer)).toBe(true)
   })
 
   it('an object that fails is an error, not a verdict', async () => {

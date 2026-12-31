@@ -146,7 +146,68 @@ describe('relayer queue', () => {
     for (let i = 0; i < 10; i++) await queue.submit(auth(i), node.chain)
     now += AUTH_TTL_MS + 1
     await queue.submit(auth(99), node.chain)
-    expect(store.size()).toBe(2)
+    // The nonce, the hourly count, and one authorization with its payer.
+    expect(store.size()).toBe(4)
+  })
+})
+
+describe('settlement caps', () => {
+  const caps = { payerPerMinute: 4, totalPerHour: 6 }
+  const payer = (n: number): Authorization['from'] => `0x${n.toString(16).padStart(40, '0')}`
+
+  it('holds a payer to its cap exactly, however parallel the requests are', async () => {
+    const node = fakeChain()
+    const queue = createRelayerQueue(memoryStore(), () => 0, caps)
+    const out = await Promise.all(Array.from({ length: 30 }, (_, i) => queue.submit(auth(i), node.chain)))
+    expect(out.filter((o) => o.ok)).toHaveLength(4)
+    expect(node.sent).toHaveLength(4)
+    expect(out.find((o) => !o.ok)).toMatchObject({ reason: expect.stringContaining('limit') })
+  })
+
+  it('holds everyone together to the hourly cap, and across a restart', async () => {
+    let now = 0
+    const node = fakeChain()
+    const store = memoryStore()
+    const all = (from: number) => Promise.all(Array.from({ length: 5 }, (_, i) =>
+      createRelayerQueue(store, () => now, caps).submit(auth(from + i, { from: payer(from + i) }), node.chain)))
+    for (let i = 0; i < 10; i++) {
+      await createRelayerQueue(store, () => now, caps).submit(auth(i, { from: payer(i) }), node.chain)
+    }
+    expect(node.sent).toHaveLength(6)
+    now = 3_600_000
+    expect((await all(100)).some((o) => o.ok)).toBe(true)
+  })
+
+  it('opens again for the payer in the next minute', async () => {
+    let now = 0
+    const node = fakeChain()
+    const queue = createRelayerQueue(memoryStore(), () => now, caps)
+    for (let i = 0; i < 5; i++) await queue.submit(auth(i), node.chain)
+    expect(node.sent).toHaveLength(4)
+    now = 60_000
+    expect((await queue.submit(auth(9), node.chain)).ok).toBe(true)
+  })
+
+  it('counts only what was sent: not a copy, not a refusal', async () => {
+    const node = fakeChain({ failures: [{ kind: 'rejected', reason: 'no gas' }] })
+    const queue = createRelayerQueue(memoryStore(), () => 0, caps)
+    await queue.submit(auth(0), node.chain)
+    for (let i = 0; i < 10; i++) await queue.submit(auth(1), node.chain)
+    for (let i = 2; i < 5; i++) expect((await queue.submit(auth(i), node.chain)).ok).toBe(true)
+    // At the cap, a payment already sent still gets its hash.
+    expect((await queue.submit(auth(1), node.chain)).ok).toBe(true)
+  })
+
+  it('stops admitting new work at half the payer cap, so work under way can settle', async () => {
+    const node = fakeChain()
+    const queue = createRelayerQueue(memoryStore(), () => 0, caps)
+    const from = auth(0).from
+    expect(await queue.admits(from)).toBe(true)
+    await queue.submit(auth(0), node.chain)
+    await queue.submit(auth(1), node.chain)
+    expect(await queue.admits(from)).toBe(false)
+    expect(await queue.admits(payer(7))).toBe(true)
+    expect((await queue.submit(auth(2), node.chain)).ok).toBe(true)
   })
 })
 
